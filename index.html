@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>ORBITAL — Juego 2D Minimalista</title>
+    <meta name="description" content="Un juego 2D minimalista y dinámico de habilidad, órbita y reflejos con gráficos de neón y sonido generativo.">
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=Space+Grotesk:wght@400;700&display=swap" rel="stylesheet">
+    
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <!-- Canvas del juego -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Interfaz de Usuario Superpuesta (HUD) -->
+    <div id="hud" class="hud hidden">
+        <div class="score-container">
+            <span class="label">PUNTOS</span>
+            <span id="scoreVal" class="value">000</span>
+        </div>
+        <div class="multiplier-container">
+            <span id="multiplierVal" class="value multiplier">x1</span>
+        </div>
+    </div>
+
+    <!-- Menú de Inicio -->
+    <div id="startMenu" class="overlay active">
+        <div class="glass-panel">
+            <h1 class="logo">ORBITAL</h1>
+            <p class="tagline">Sincroniza tu gravedad. Sobrevive al vacío.</p>
+            
+            <div class="instructions">
+                <div class="instruction-item">
+                    <span class="key-badge">ESPACIO</span> o <span class="key-badge">CLIC</span>
+                    <p>Cambia entre la órbita interior y exterior para esquivar los obstáculos.</p>
+                </div>
+                <div class="instruction-item">
+                    <span class="collectible-dot"></span>
+                    <p>Recolecta orbes de energía para aumentar tu puntaje y multiplicador.</p>
+                </div>
+            </div>
+
+            <div class="high-score-box">
+                <span>RÉCORD:</span>
+                <span id="startHighScore" class="high-score-val">0</span>
+            </div>
+
+            <button id="btnStart" class="btn btn-primary">INICIAR VIAJE</button>
+            <button id="btnAudioToggle" class="btn btn-secondary btn-audio">SONIDO: ACTIVADO</button>
+        </div>
+    </div>
+
+    <!-- Menú de Pausa -->
+    <div id="pauseMenu" class="overlay hidden">
+        <div class="glass-panel">
+            <h2>JUEGO PAUSADO</h2>
+            <p class="paused-text">El cosmos se ha detenido momentáneamente.</p>
+            <button id="btnResume" class="btn btn-primary">REANUDAR</button>
+            <button id="btnRestartFromPause" class="btn btn-secondary">REINICIAR</button>
+        </div>
+    </div>
+
+    <!-- Menú de Fin de Juego (Game Over) -->
+    <div id="gameOverMenu" class="overlay hidden">
+        <div class="glass-panel">
+            <h2 class="gameover-title">DESINTEGRACIÓN</h2>
+            <p class="gameover-desc">Tu órbita colapsó contra un asteroide.</p>
+            
+            <div class="results-grid">
+                <div class="result-card">
+                    <span class="card-label">Puntaje Final</span>
+                    <span id="finalScore" class="card-value highlight-magenta">0</span>
+                </div>
+                <div class="result-card">
+                    <span class="card-label">Mejor Puntaje</span>
+                    <span id="finalHighScore" class="card-value highlight-cyan">0</span>
+                </div>
+            </div>
+
+            <button id="btnPlayAgain" class="btn btn-primary">REINTENTAR</button>
+            <button id="btnBackToMenu" class="btn btn-secondary">MENÚ PRINCIPAL</button>
+        </div>
+    </div>
+
+    <!-- Botón de Pausa flotante -->
+    <button id="btnPause" class="btn-pause hidden" aria-label="Pausar juego">
+        <svg viewBox="0 0 24 24" width="24" height="24">
+            <rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor"></rect>
+            <rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor"></rect>
+        </svg>
+    </button>
+
+    <!-- JavaScript del Juego -->
+    <script src="game.js"></script>
+</body>
+</html>

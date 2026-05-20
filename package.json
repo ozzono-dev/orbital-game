@@ -1,0 +1,24 @@
+{
+  "name": "orbital-game",
+  "version": "1.0.0",
+  "description": "Un juego 2D minimalista y dinámico con gráficos de neón y sonido generativo.",
+  "main": "game.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "keywords": [
+    "game",
+    "2d",
+    "canvas",
+    "minimalist",
+    "neon",
+    "web-audio"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "vite": "^5.0.0"
+  }
+}
