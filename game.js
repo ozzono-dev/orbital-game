@@ -5,8 +5,8 @@
 // --- CONFIGURACIÓN Y CONSTANTES ---
 const ORBIT_RADIUS_INNER = 100;
 const ORBIT_RADIUS_OUTER = 180;
-const BASE_SPEED = 0.035;          // Velocidad angular inicial del jugador
-const DIFFICULTY_INCREMENT = 0.00005; // Incremento de dificultad por frame
+const BASE_SPEED = 0.013;          // Velocidad angular inicial muy lenta del jugador
+const DIFFICULTY_INCREMENT = 0.000025; // Incremento de dificultad por frame muy suave y progresivo
 const SHAKE_DECAY = 0.9;           // Atenuación de la sacudida de pantalla
 
 // --- MOTOR DE AUDIO SINTETIZADO (Web Audio API) ---
@@ -389,6 +389,7 @@ class Game {
         this.player = {
             angle: 0,
             orbitIndex: 0, // 0 = interior, 1 = exterior
+            direction: 1,  // 1 = horario, -1 = antihorario
             r: ORBIT_RADIUS_INNER, // Radio visual dinámico (con interpolación)
             size: 10, // Aumentado de 8 a 10 para mayor visibilidad
             color: '#00f0ff', // Cian ciber neón
@@ -476,19 +477,39 @@ class Game {
     initEvents() {
         window.addEventListener('resize', () => this.resize());
         
-        // Controles de entrada (Acción de salto orbital)
+        // Controles de entrada (Acción de salto orbital y cambio de sentido)
         const handleAction = (e) => {
-            if (e.type === 'keydown' && e.code !== 'Space') return;
+            if (this.state !== STATES.PLAYING) return;
             
-            // Si está jugando, alternar órbita
-            if (this.state === STATES.PLAYING) {
+            if (e.type === 'keydown') {
+                if (e.code === 'Space') {
+                    e.preventDefault();
+                    this.toggleOrbit();
+                } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyC') {
+                    e.preventDefault();
+                    this.changeDirection();
+                }
+            } else if (e.type === 'pointerdown') {
                 e.preventDefault();
-                this.toggleOrbit();
+                
+                // Si es clic derecho, cambia dirección
+                if (e.button === 2) {
+                    this.changeDirection();
+                } else {
+                    // Si es clic izquierdo/toque, dividimos la pantalla
+                    const halfWidth = window.innerWidth / 2;
+                    if (e.clientX < halfWidth) {
+                        this.changeDirection(); // Mitad izquierda: cambiar sentido
+                    } else {
+                        this.toggleOrbit();     // Mitad derecha: cambiar órbita
+                    }
+                }
             }
         };
 
         window.addEventListener('keydown', handleAction);
         this.canvas.addEventListener('pointerdown', handleAction);
+        this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
         
         // Conexiones de botones del menú
         this.dom.btnStart.addEventListener('click', () => {
@@ -525,6 +546,7 @@ class Game {
         this.globalSpeedFactor = 1.0;
         this.player.angle = 0;
         this.player.orbitIndex = 0;
+        this.player.direction = 1;
         this.player.r = ORBIT_RADIUS_INNER;
         this.player.trail = [];
         this.player.labelAlpha = 1.0; // Resetear indicador visual al iniciar
@@ -628,10 +650,24 @@ class Game {
         }
     }
 
+    changeDirection() {
+        this.player.direction *= -1;
+        
+        // Emitir tono sintetizado de cambio de dirección
+        audio.playSwitchOrbit(this.player.direction === 1);
+        
+        // Lanzar partículas estelares de cambio (color dorado)
+        const px = this.centerX + Math.cos(this.player.angle) * this.player.r;
+        const py = this.centerY + Math.sin(this.player.angle) * this.player.r;
+        for (let i = 0; i < 8; i++) {
+            this.particles.push(new Particle(px, py, 'rgba(255, 223, 0, 0.6)', 0.5));
+        }
+    }
+
     spawnObstacle() {
         const orbitIndex = Math.random() < 0.5 ? 0 : 1;
-        // Determinar velocidad y sentido
-        const speed = (0.012 + Math.random() * 0.015) * this.globalSpeedFactor;
+        // Determinar velocidad y sentido (muy lentos al inicio, escalando paulatinamente)
+        const speed = (0.004 + Math.random() * 0.005) * this.globalSpeedFactor;
         const direction = Math.random() < 0.5 ? 1 : -1;
         
         this.obstacles.push(new Obstacle(orbitIndex, speed, direction));
@@ -683,10 +719,12 @@ class Game {
         const targetRadius = this.player.orbitIndex === 0 ? ORBIT_RADIUS_INNER : ORBIT_RADIUS_OUTER;
         this.player.r += (targetRadius - this.player.r) * 0.22;
         
-        // Actualizar rotación del jugador
-        this.player.angle += BASE_SPEED * this.globalSpeedFactor;
+        // Actualizar rotación del jugador (según la dirección actual)
+        this.player.angle += BASE_SPEED * this.globalSpeedFactor * this.player.direction;
         if (this.player.angle > Math.PI * 2) {
             this.player.angle -= Math.PI * 2;
+        } else if (this.player.angle < 0) {
+            this.player.angle += Math.PI * 2;
         }
 
         const px = this.centerX + Math.cos(this.player.angle) * this.player.r;
