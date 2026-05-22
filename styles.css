@@ -201,6 +201,18 @@ body, html {
     animation: floatDot 2s infinite alternate ease-in-out;
 }
 
+.powerup-dot {
+    width: 14px;
+    height: 14px;
+    background-color: #00d4ff;
+    border-radius: 3px;
+    display: inline-block;
+    box-shadow: 0 0 10px #00d4ff;
+    flex-shrink: 0;
+    animation: floatDot 1.5s infinite alternate ease-in-out;
+    transform: rotate(45deg);
+}
+
 /* Récord / High Score Box */
 .high-score-box {
     margin-bottom: 25px;

@@ -8,6 +8,8 @@ const ORBIT_RADIUS_OUTER = 180;
 const BASE_SPEED = 0.013;          // Velocidad angular inicial muy lenta del jugador
 const DIFFICULTY_INCREMENT = 0.000025; // Incremento de dificultad por frame muy suave y progresivo
 const SHAKE_DECAY = 0.9;           // Atenuación de la sacudida de pantalla
+const TIME_DILATION_FACTOR = 0.35; // Factor de ralentización (0.35 = 35% de velocidad normal)
+const TIME_DILATION_DURATION = 360; // Duración en frames (~6 segundos a 60fps)
 
 // --- MOTOR DE AUDIO SINTETIZADO (Web Audio API) ---
 class AudioEngine {
@@ -121,6 +123,56 @@ class AudioEngine {
         osc.stop(this.ctx.currentTime + 0.15);
     }
 
+    // Modulación del drone para la Crono-Anomalía (ralentización)
+    setTimeDilation(active) {
+        if (!this.ctx || !this.droneOsc1) return;
+        const now = this.ctx.currentTime;
+        if (active) {
+            // Bajar el tono del drone para sensación de cámara lenta
+            this.droneOsc1.frequency.setTargetAtTime(33, now, 1.5);
+            this.droneOsc2.frequency.setTargetAtTime(33.3, now, 1.5);
+        } else {
+            // Restaurar tono normal
+            this.droneOsc1.frequency.setTargetAtTime(55, now, 1.5);
+            this.droneOsc2.frequency.setTargetAtTime(55.3, now, 1.5);
+        }
+    }
+
+    // Efecto de activación de la Crono-Anomalía (barrido descendente)
+    playTimeWarp() {
+        if (!this.ctx || this.muted) return;
+        this.resume();
+        const now = this.ctx.currentTime;
+
+        const osc1 = this.ctx.createOscillator();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(880, now);
+        osc1.frequency.exponentialRampToValueAtTime(220, now + 0.3);
+
+        const osc2 = this.ctx.createOscillator();
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(1320, now);
+        osc2.frequency.exponentialRampToValueAtTime(330, now + 0.3);
+
+        const gain1 = this.ctx.createGain();
+        gain1.gain.setValueAtTime(0.15, now);
+        gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+
+        const gain2 = this.ctx.createGain();
+        gain2.gain.setValueAtTime(0.08, now);
+        gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+
+        osc1.connect(gain1);
+        osc2.connect(gain2);
+        gain1.connect(this.ctx.destination);
+        gain2.connect(this.ctx.destination);
+
+        osc1.start();
+        osc2.start();
+        osc1.stop(now + 0.4);
+        osc2.stop(now + 0.4);
+    }
+
     // Efecto al recolectar un orbe de energía
     playCollect(multiplier = 1) {
         if (!this.ctx || this.muted) return;
@@ -227,19 +279,20 @@ class Particle {
         }
     }
 
-    update(centerX, centerY) {
+    update(centerX, centerY, timeMult = 1) {
         if (this.isStar) {
             // Rotación alrededor del centro gravitatorio
-            this.angle += this.speed;
+            this.angle += this.speed * timeMult;
             this.x = centerX + Math.cos(this.angle) * this.dist;
             this.y = centerY + Math.sin(this.angle) * this.dist;
         } else {
-            this.x += this.vx;
-            this.y += this.vy;
-            // Fricción del vacío
-            this.vx *= 0.98;
-            this.vy *= 0.98;
-            this.alpha -= this.decay;
+            this.x += this.vx * timeMult;
+            this.y += this.vy * timeMult;
+            const friction = 0.98;
+            const adjFriction = 1 - (1 - friction) * timeMult;
+            this.vx *= adjFriction;
+            this.vy *= adjFriction;
+            this.alpha -= this.decay * timeMult;
         }
     }
 
@@ -286,8 +339,8 @@ class Obstacle {
         }
     }
 
-    update(centerX, centerY) {
-        this.angle += this.speed;
+    update(centerX, centerY, speedMult = 1) {
+        this.angle += this.speed * speedMult;
         this.x = centerX + Math.cos(this.angle) * this.radius;
         this.y = centerY + Math.sin(this.angle) * this.radius;
     }
@@ -367,6 +420,73 @@ class Collectible {
     }
 }
 
+// --- CLASE POWER-UP (Crono-Anomalía) ---
+class PowerUp {
+    constructor(orbitIndex) {
+        this.orbitIndex = orbitIndex;
+        this.radius = orbitIndex === 0 ? ORBIT_RADIUS_INNER : ORBIT_RADIUS_OUTER;
+        this.angle = Math.random() * Math.PI * 2;
+        this.size = 8;
+        this.color = '#00d4ff';
+        this.pulseTime = 0;
+        this.x = 0;
+        this.y = 0;
+    }
+
+    update(centerX, centerY) {
+        this.pulseTime += 0.07;
+        this.x = centerX + Math.cos(this.angle) * this.radius;
+        this.y = centerY + Math.sin(this.angle) * this.radius;
+    }
+
+    draw(ctx) {
+        const pulse = Math.sin(this.pulseTime) * 1.5;
+        const s = this.size + pulse;
+
+        ctx.save();
+        ctx.shadowBlur = 30;
+        ctx.shadowColor = this.color;
+
+        // Aura exterior
+        ctx.fillStyle = 'rgba(0, 212, 255, 0.1)';
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, s * 2.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Forma de diamante (rombo)
+        ctx.fillStyle = 'rgba(0, 212, 255, 0.25)';
+        ctx.strokeStyle = this.color;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(this.x, this.y - s);
+        ctx.lineTo(this.x + s * 0.7, this.y);
+        ctx.lineTo(this.x, this.y + s);
+        ctx.lineTo(this.x - s * 0.7, this.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Anillos orbitales decorativos alrededor del diamante
+        ctx.strokeStyle = 'rgba(0, 212, 255, 0.4)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, s * 1.6, this.pulseTime, this.pulseTime + Math.PI * 0.6);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, s * 1.6, this.pulseTime + Math.PI, this.pulseTime + Math.PI * 1.6);
+        ctx.stroke();
+
+        // Núcleo blanco central
+        ctx.shadowBlur = 15;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+    }
+}
+
 // --- ESTADOS Y CONTROLADORES DE JUEGO ---
 const STATES = {
     MENU: 'MENU',
@@ -401,6 +521,7 @@ class Game {
         // Entidades y elementos
         this.obstacles = [];
         this.collectibles = [];
+        this.powerUps = [];
         this.particles = [];
         this.stars = [];
         
@@ -414,6 +535,12 @@ class Game {
         this.globalSpeedFactor = 1.0;
         this.spawnTimer = 0;
         this.spawnInterval = 90; // En frames
+        
+        // Crono-Anomalía (Time Dilation)
+        this.timeDilation = 1.0;
+        this.timeDilationTimer = 0;
+        this.powerUpTimer = 300; // Retardo inicial de 5s antes del primer spawn
+        this.powerUpInterval = 600; // Intervalo base entre spawns
         
         // Efecto Sacudida de Pantalla
         this.shakeIntensity = 0;
@@ -544,6 +671,10 @@ class Game {
         this.multiplier = 1;
         this.consecutiveCollects = 0;
         this.globalSpeedFactor = 1.0;
+        this.timeDilation = 1.0;
+        this.timeDilationTimer = 0;
+        this.powerUpTimer = 300;
+        this.powerUpInterval = 600 + Math.floor(Math.random() * 300);
         this.player.angle = 0;
         this.player.orbitIndex = 0;
         this.player.direction = 1;
@@ -553,8 +684,12 @@ class Game {
         
         this.obstacles = [];
         this.collectibles = [];
+        this.powerUps = [];
         this.particles = [];
         this.shakeIntensity = 0;
+        
+        // Reset audio dilation state
+        audio.setTimeDilation(false);
         
         // Interfaz
         this.updateHUD();
@@ -594,6 +729,9 @@ class Game {
 
     gameOver() {
         this.state = STATES.GAMEOVER;
+        this.timeDilation = 1.0;
+        this.timeDilationTimer = 0;
+        audio.setTimeDilation(false);
         audio.playExplosion();
         this.shakeIntensity = 25; // Gran sacudida al perder
         
@@ -628,6 +766,9 @@ class Game {
 
     showMenu() {
         this.state = STATES.MENU;
+        this.timeDilation = 1.0;
+        this.timeDilationTimer = 0;
+        audio.setTimeDilation(false);
         this.dom.gameOverMenu.classList.add('hidden');
         this.dom.gameOverMenu.classList.remove('active');
         this.dom.startMenu.classList.remove('hidden');
@@ -679,6 +820,18 @@ class Game {
         this.collectibles.push(new Collectible(orbitIndex));
     }
 
+    spawnPowerUp() {
+        const orbitIndex = Math.random() < 0.5 ? 0 : 1;
+        this.powerUps.push(new PowerUp(orbitIndex));
+    }
+
+    activateTimeDilation() {
+        this.timeDilationTimer = TIME_DILATION_DURATION;
+        this.timeDilation = TIME_DILATION_FACTOR;
+        audio.setTimeDilation(true);
+        audio.playTimeWarp();
+    }
+
     updateHUD() {
         // Rellenar ceros a la izquierda
         const padScore = String(this.score).padStart(3, '0');
@@ -694,12 +847,14 @@ class Game {
     }
 
     update() {
-        // Estrellas de fondo siempre se actualizan en rotación diferida
-        this.stars.forEach(star => star.update(this.centerX, this.centerY));
+        const td = this.timeDilation;
 
-        // Partículas se actualizan
+        // Estrellas de fondo con ralentización si está activa
+        this.stars.forEach(star => star.update(this.centerX, this.centerY, td));
+
+        // Partículas afectadas por la dilatación temporal
         for (let i = this.particles.length - 1; i >= 0; i--) {
-            this.particles[i].update();
+            this.particles[i].update(0, 0, td);
             if (this.particles[i].alpha <= 0) {
                 this.particles.splice(i, 1);
             }
@@ -707,20 +862,32 @@ class Game {
 
         if (this.state !== STATES.PLAYING) return;
 
-        // Reducir la opacidad de la etiqueta indicadora sobre el jugador
-        if (this.player.labelAlpha > 0) {
-            this.player.labelAlpha -= 0.007; // Desvanecimiento en ~2.5 segundos
+        // --- Gestión de la Crono-Anomalía (Time Dilation) ---
+        if (this.timeDilationTimer > 0) {
+            this.timeDilationTimer--;
+            this.timeDilation = TIME_DILATION_FACTOR;
+            if (this.timeDilationTimer === 0) {
+                this.timeDilation = 1.0;
+                audio.setTimeDilation(false);
+            }
+        } else {
+            this.timeDilation = 1.0;
         }
 
-        // Aumento progresivo de dificultad
-        this.globalSpeedFactor += DIFFICULTY_INCREMENT;
+        // Reducir la opacidad de la etiqueta indicadora sobre el jugador
+        if (this.player.labelAlpha > 0) {
+            this.player.labelAlpha -= 0.007 * td;
+        }
+
+        // Aumento progresivo de dificultad (más lento en cámara lenta)
+        this.globalSpeedFactor += DIFFICULTY_INCREMENT * td;
         
         // Suavizado en el cambio visual de órbita (Interpolación Lineal - Lerp)
         const targetRadius = this.player.orbitIndex === 0 ? ORBIT_RADIUS_INNER : ORBIT_RADIUS_OUTER;
         this.player.r += (targetRadius - this.player.r) * 0.22;
         
-        // Actualizar rotación del jugador (según la dirección actual)
-        this.player.angle += BASE_SPEED * this.globalSpeedFactor * this.player.direction;
+        // Actualizar rotación del jugador (según la dirección actual y la dilatación)
+        this.player.angle += BASE_SPEED * this.globalSpeedFactor * this.player.direction * td;
         if (this.player.angle > Math.PI * 2) {
             this.player.angle -= Math.PI * 2;
         } else if (this.player.angle < 0) {
@@ -731,32 +898,25 @@ class Game {
         const py = this.centerY + Math.sin(this.player.angle) * this.player.r;
 
         // Estela del jugador (fuga de polvo estelar)
-        if (Math.random() < 0.4) {
+        if (Math.random() < 0.4 * td) {
             this.particles.push(new Particle(px, py, 'rgba(0, 240, 255, 0.45)', 0.25));
         }
 
-        // Generar Obstáculos progresivamente
-        this.spawnTimer++;
+        // Generar Obstáculos progresivamente (afectado por dilatación)
+        this.spawnTimer += 1 * td;
         const targetInterval = Math.max(45, this.spawnInterval - Math.floor(this.globalSpeedFactor * 10));
         if (this.spawnTimer >= targetInterval) {
             this.spawnTimer = 0;
-            // Limitar la cantidad máxima de obstáculos activos para no congestionar
             if (this.obstacles.length < 5) {
                 this.spawnObstacle();
             }
         }
 
-        // Actualizar Obstáculos y verificar colisiones
+        // Actualizar Obstáculos con dilatación temporal y verificar colisiones
         for (let i = this.obstacles.length - 1; i >= 0; i--) {
             const obs = this.obstacles[i];
-            obs.update(this.centerX, this.centerY);
+            obs.update(this.centerX, this.centerY, td);
 
-            // Verificar si el obstáculo ha dado más de 2 vueltas completas para eliminarlo
-            // O una lógica de tiempo sencilla: si ya orbitó lo suficiente lo quitamos
-            // (Para simplicidad, eliminamos los obstáculos si están muy lejos del rango del jugador
-            // o si spawneamos otro y superamos el límite, lo cual ya se previene arriba).
-            
-            // Colisión con el jugador en coordenadas cartesianas
             const dist = Math.hypot(px - obs.x, py - obs.y);
             if (dist < (this.player.size + obs.size - 2)) {
                 this.gameOver();
@@ -764,7 +924,7 @@ class Game {
             }
         }
 
-        // Eliminar obstáculos rezagados para mantener el rendimiento libre de fugas de memoria
+        // Eliminar obstáculos rezagados
         if (this.obstacles.length > 6) {
             this.obstacles.shift();
         }
@@ -774,18 +934,13 @@ class Game {
             const coll = this.collectibles[i];
             coll.update(this.centerX, this.centerY);
 
-            // Colisión con el coleccionable
             const dist = Math.hypot(px - coll.x, py - coll.y);
             if (dist < (this.player.size + coll.size + 8)) {
-                // Ganar puntos y emitir sonido
                 audio.playCollect(this.multiplier);
                 this.score += 1 * this.multiplier;
                 this.consecutiveCollects++;
-                
-                // Sacudida de pantalla leve al agarrar orbes
                 this.shakeIntensity = Math.min(this.shakeIntensity + 3, 8);
 
-                // Multiplicador sube cada 3 orbes seguidos
                 if (this.consecutiveCollects % 3 === 0) {
                     this.multiplier++;
                     const multContainer = this.dom.multiplierVal.parentElement;
@@ -795,14 +950,37 @@ class Game {
 
                 this.updateHUD();
 
-                // Partículas festivas
                 for (let p = 0; p < 15; p++) {
                     this.particles.push(new Particle(coll.x, coll.y, coll.color, 1.2));
                 }
 
-                // Eliminar y spawnear uno nuevo en otro punto
                 this.collectibles.splice(i, 1);
                 this.spawnCollectible();
+            }
+        }
+
+        // --- Gestión de Power-Up (Crono-Anomalía) ---
+        if (this.powerUps.length === 0) {
+            this.powerUpTimer += 1 * td;
+            if (this.powerUpTimer >= this.powerUpInterval) {
+                this.powerUpTimer = 0;
+                this.powerUpInterval = 600 + Math.floor(Math.random() * 300);
+                this.spawnPowerUp();
+            }
+        }
+
+        for (let i = this.powerUps.length - 1; i >= 0; i--) {
+            const pu = this.powerUps[i];
+            pu.update(this.centerX, this.centerY);
+
+            const dist = Math.hypot(px - pu.x, py - pu.y);
+            if (dist < (this.player.size + pu.size + 10)) {
+                this.activateTimeDilation();
+                this.powerUps.splice(i, 1);
+
+                for (let p = 0; p < 20; p++) {
+                    this.particles.push(new Particle(pu.x, pu.y, pu.color, 1.5));
+                }
             }
         }
 
@@ -823,7 +1001,11 @@ class Game {
         }
 
         // Limpiar lienzo con un ligero efecto de estela acumulativa (motion blur)
-        this.ctx.fillStyle = 'rgba(3, 3, 7, 0.28)';
+        if (this.timeDilation < 1.0) {
+            this.ctx.fillStyle = 'rgba(3, 5, 20, 0.35)'; // Azul oscuro sutil en cámara lenta
+        } else {
+            this.ctx.fillStyle = 'rgba(3, 3, 7, 0.28)';
+        }
         this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
         // 1. Dibujar estrellas de fondo
@@ -841,10 +1023,13 @@ class Game {
         // 5. Dibujar Obstáculos
         this.obstacles.forEach(obs => obs.draw(this.ctx));
 
-        // 6. Dibujar Jugador
+        // 6. Dibujar Power-Ups (Crono-Anomalía)
+        this.powerUps.forEach(pu => pu.draw(this.ctx));
+
+        // 7. Dibujar Jugador
         this.drawPlayer();
 
-        // 7. Dibujar Partículas
+        // 8. Dibujar Partículas
         this.particles.forEach(p => p.draw(this.ctx));
 
         this.ctx.restore();
@@ -954,7 +1139,31 @@ class Game {
 
         this.ctx.restore();
 
-        // 2. DIBUJAR ETIQUETA INDICADORA 'TÚ' (Solo al inicio)
+        // 2. ANILLO DE PROGRESO DE LA CRONO-ANOMALÍA
+        if (this.timeDilation < 1.0 && this.timeDilationTimer > 0) {
+            const progress = this.timeDilationTimer / TIME_DILATION_DURATION;
+            this.ctx.save();
+            this.ctx.translate(px, py);
+            this.ctx.strokeStyle = '#00d4ff';
+            this.ctx.lineWidth = 2.5;
+            this.ctx.shadowBlur = 15;
+            this.ctx.shadowColor = '#00d4ff';
+            this.ctx.beginPath();
+            this.ctx.arc(0, 0, this.player.size + 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+            this.ctx.stroke();
+
+            // Pequeño destello al final del arco
+            const endAngle = -Math.PI / 2 + Math.PI * 2 * progress;
+            this.ctx.fillStyle = '#ffffff';
+            this.ctx.shadowBlur = 20;
+            this.ctx.beginPath();
+            this.ctx.arc(Math.cos(endAngle) * (this.player.size + 16), Math.sin(endAngle) * (this.player.size + 16), 3, 0, Math.PI * 2);
+            this.ctx.fill();
+
+            this.ctx.restore();
+        }
+
+        // 3. DIBUJAR ETIQUETA INDICADORA 'TÚ' (Solo al inicio)
         if (this.player.labelAlpha > 0) {
             this.ctx.save();
             this.ctx.globalAlpha = this.player.labelAlpha;
